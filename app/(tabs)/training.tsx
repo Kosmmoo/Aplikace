@@ -1,30 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Dimensions, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/app-header';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Colors } from '@/constants/theme';
+import { DayItem, Exercise, ExerciseSet, useWorkouts } from '@/contexts/workout-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-
-type ExerciseSet = {
-  id: string;
-  reps: number;
-  weight: number;
-  completed: boolean;
-};
-
-type Exercise = {
-  id: string;
-  name: string;
-  sets: ExerciseSet[];
-};
-
-type DayItem = {
-  key: string;
-  day: string;
-  label: string;
-};
 
 const exerciseLibrary = [
   'Bench press',
@@ -39,22 +21,6 @@ const exerciseLibrary = [
   'Plank / střed',
 ];
 
-function buildWeek(): DayItem[] {
-  const today = new Date();
-
-  return Array.from({ length: 7 }).map((_, idx) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() + idx);
-    const dayName = date.toLocaleDateString('cs-CZ', { weekday: 'short' }).replace('.', '');
-    const dayNum = date.getDate().toString();
-    return {
-      key: date.toISOString().slice(0, 10),
-      day: dayName,
-      label: dayNum,
-    };
-  });
-}
-
 export default function TrainingScreen() {
   const colorScheme = useColorScheme();
   const accent = Colors[colorScheme ?? 'light'].tint;
@@ -63,22 +29,9 @@ export default function TrainingScreen() {
   const inputBg = isDark ? '#1f1f1f' : '#eef1f4';
   const borderColor = isDark ? '#3a3a3a' : '#e5e7eb';
 
-  const week = useMemo(() => buildWeek(), []);
+  const { week, plans, setPlans } = useWorkouts();
   const [selectedDay, setSelectedDay] = useState<string>(week[0]?.key ?? '');
   const [calendarCollapsed, setCalendarCollapsed] = useState(false);
-  const [plans, setPlans] = useState<Record<string, Exercise[]>>({
-    [week[0]?.key ?? '']: [
-      {
-        id: 'ex-1',
-        name: 'Bench press',
-        sets: [
-          { id: 's-1', reps: 8, weight: 60, completed: false },
-          { id: 's-2', reps: 10, weight: 60, completed: false },
-          { id: 's-3', reps: 12, weight: 50, completed: false },
-        ],
-      },
-    ],
-  });
   const [libraryOpen, setLibraryOpen] = useState(false);
 
   const plan = plans[selectedDay] ?? [];

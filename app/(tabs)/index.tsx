@@ -1,21 +1,13 @@
 import { Link } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppHeader } from '@/components/app-header';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Colors } from '@/constants/theme';
+import { useWorkouts } from '@/contexts/workout-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-
-const progressData = [
-  { label: 'Po', volume: 48 },
-  { label: 'Út', volume: 60 },
-  { label: 'St', volume: 38 },
-  { label: 'Čt', volume: 72 },
-  { label: 'Pá', volume: 54 },
-  { label: 'So', volume: 42 },
-  { label: 'Ne', volume: 30 },
-];
 
 const recentWorkouts = [
   { name: 'Push + core', time: 'Včera', notes: '4 cviky · 38 min · dobrý pump' },
@@ -24,6 +16,8 @@ const recentWorkouts = [
 ];
 
 export default function HomeScreen() {
+  const [mode, setMode] = useState<'weight' | 'reps'>('weight');
+  const { progressData } = useWorkouts();
   const colorScheme = useColorScheme();
   const accent = Colors[colorScheme ?? 'light'].tint;
   const isDark = colorScheme === 'dark';
@@ -31,7 +25,7 @@ export default function HomeScreen() {
   const bubbleText = isDark ? '#e5e7eb' : '#0f172a';
   const bubbleStyle = { backgroundColor: bubbleBg };
   const bubbleTextStyle = { color: bubbleText };
-  const maxVolume = Math.max(...progressData.map((item) => item.volume), 1);
+  const maxValue = Math.max(...progressData.map((item) => item[mode]), 1);
 
   return (
     <ThemedView style={{ flex: 1 }}>
@@ -52,10 +46,27 @@ export default function HomeScreen() {
       <ThemedView style={styles.card}>
         <ThemedView style={[styles.bubble, bubbleStyle]}>
           <ThemedText type="subtitle" style={[styles.bubbleText, styles.bubbleTitle, bubbleTextStyle]}>Jak se zlepšuješ</ThemedText>
-          <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle]}>Objem tréninku za posledních 7 dní</ThemedText>
+          <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle]}>Sleduj váhu nebo opakování</ThemedText>
+          <View style={styles.toggleRow}>
+            {(['weight', 'reps'] as const).map((key) => {
+              const active = mode === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setMode(key)}
+                  style={[styles.toggleBtn, { backgroundColor: active ? accent : (isDark ? '#1f2937' : '#e5e7eb') }]}
+                >
+                  <ThemedText type="defaultSemiBold" style={{ color: active ? '#fff' : (isDark ? '#e5e7eb' : '#0f172a') }}>
+                    {key === 'weight' ? 'Závaží (kg)' : 'Opakování'}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+
           <View style={styles.chartRow}>
             {progressData.map((item) => {
-              const height = 16 + (item.volume / maxVolume) * 120;
+              const height = 16 + (item[mode] / maxValue) * 120;
 
               return (
                 <View key={item.label} style={styles.barGroup}>
@@ -63,6 +74,9 @@ export default function HomeScreen() {
                     <View style={[styles.barFill, { height, backgroundColor: accent }]} />
                   </View>
                   <ThemedText type="defaultSemiBold">{item.label}</ThemedText>
+                  <ThemedText style={styles.mutedSmall}>
+                    {mode === 'weight' ? `${item.weight} kg` : `${item.reps}x`}
+                  </ThemedText>
                 </View>
               );
             })}
@@ -127,6 +141,16 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 8,
   },
+  toggleRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  toggleBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+  },
   barGroup: {
     alignItems: 'center',
     flex: 1,
@@ -143,6 +167,10 @@ const styles = StyleSheet.create({
   barFill: {
     width: '100%',
     borderRadius: 10,
+  },
+  mutedSmall: {
+    color: '#6b7280',
+    fontSize: 12,
   },
   workoutRow: {
     flexDirection: 'row',

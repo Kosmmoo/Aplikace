@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 
 import { ThemePreferenceProvider, useThemePreference } from '@/contexts/theme-context';
+import { WorkoutProvider } from '@/contexts/workout-context';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -11,9 +12,11 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   return (
-    <ThemePreferenceProvider>
-      <NavigationRoot />
-    </ThemePreferenceProvider>
+    <WorkoutProvider>
+      <ThemePreferenceProvider>
+        <NavigationRoot />
+      </ThemePreferenceProvider>
+    </WorkoutProvider>
   );
 }
 

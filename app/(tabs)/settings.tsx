@@ -60,7 +60,7 @@ export default function SettingsScreen() {
             <ThemedText type="subtitle" style={[styles.bubbleText, styles.bubbleTitle, bubbleTextStyle]}>Podpora</ThemedText>
             <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle]}>Nápad nebo problém? Dej vědět.</ThemedText>
             <Pressable
-              onPress={() => Linking.openURL('mailto:hello@example.com')}
+              onPress={() => Linking.openURL('mailto:vasik.pesek@icloud.com')}
               style={[styles.button, { borderColor: accent }]}
             >
               <ThemedText type="defaultSemiBold" style={[styles.buttonText, { color: accent }]}>Napsat</ThemedText>
