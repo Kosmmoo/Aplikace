@@ -1,11 +1,25 @@
-import React, { useState } from 'react';
-import { Dimensions, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+  Dimensions,
+  FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { AppHeader } from '@/components/app-header';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Colors } from '@/constants/theme';
-import { DayItem, Exercise, ExerciseSet, useWorkouts } from '@/contexts/workout-context';
+import { DayItem, Exercise, useWorkouts } from '@/contexts/workout-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 const exerciseLibrary = [
@@ -21,6 +35,7 @@ const exerciseLibrary = [
   'Plank / střed',
 ];
 
+
 export default function TrainingScreen() {
   const colorScheme = useColorScheme();
   const accent = Colors[colorScheme ?? 'light'].tint;
@@ -29,21 +44,34 @@ export default function TrainingScreen() {
   const inputBg = isDark ? '#1f1f1f' : '#eef1f4';
   const borderColor = isDark ? '#3a3a3a' : '#e5e7eb';
 
-  const { week, plans, setPlans } = useWorkouts();
-  const [selectedDay, setSelectedDay] = useState<string>(week[0]?.key ?? '');
+  const { week, plans, setPlans, addWorkoutSession } = useWorkouts();
+  const params = useLocalSearchParams();
+  const [selectedDay, setSelectedDay] = useState<string>(params.day ? (params.day as string) : (week[0]?.key ?? ''));
   const [calendarCollapsed, setCalendarCollapsed] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [sessionActive, setSessionActive] = useState(false);
+  const [sessionStart, setSessionStart] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [repsInputs, setRepsInputs] = useState<Record<string, string>>({});
+  const [focusedSetId, setFocusedSetId] = useState<string | null>(null);
+  const [exerciseComments, setExerciseComments] = useState<Record<string, string>>({});
+  const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
+  const [summaryVisible, setSummaryVisible] = useState(false);
+  const [workoutComment, setWorkoutComment] = useState('');
+  const [focusedSummaryComment, setFocusedSummaryComment] = useState(false);
 
   const plan = plans[selectedDay] ?? [];
 
   const addExercise = (name: string) => {
     setPlans((prev) => {
+      const newExerciseId = `${selectedDay}-${Date.now()}`;
       const nextList = [
         ...(prev[selectedDay] ?? []),
         {
-          id: `${selectedDay}-${Date.now()}`,
+          id: newExerciseId,
           name,
-          sets: [{ id: '1', reps: 10, weight: 20, completed: false }],
+          sets: [{ id: `${newExerciseId}-1`, reps: 10, weight: 20, completed: false }],
         },
       ];
       return { ...prev, [selectedDay]: nextList };
@@ -101,7 +129,7 @@ export default function TrainingScreen() {
               ...ex,
               sets: [
                 ...ex.sets,
-                { id: `${Date.now()}-${Math.random()}`, reps: 10, weight: 20, completed: false },
+                { id: `${exerciseId}-${Date.now()}-${Math.random()}`, reps: 10, weight: 20, completed: false },
               ],
             }
           : ex
@@ -126,6 +154,88 @@ export default function TrainingScreen() {
 
   const isExerciseComplete = (exercise: Exercise) =>
     exercise.sets.length > 0 && exercise.sets.every((s) => s.completed);
+
+  const updateSetValue = (exerciseId: string, setId: string, field: 'weight' | 'reps', value: number) => {
+    setPlans((prev) => {
+      const updated = (prev[selectedDay] ?? []).map((ex) =>
+        ex.id === exerciseId
+          ? {
+              ...ex,
+              sets: ex.sets.map((s) =>
+                s.id === setId
+                  ? {
+                      ...s,
+                      [field]: Math.max(field === 'reps' ? 1 : 0, Number.isFinite(value) ? value : 0),
+                    }
+                  : s
+              ),
+            }
+          : ex
+      );
+      return { ...prev, [selectedDay]: updated };
+    });
+  };
+
+  const startSession = () => {
+    setSessionStart(Date.now());
+    setElapsed(0);
+    setSessionActive(true);
+    setExerciseComments({});
+    setWorkoutComment('');
+  };
+
+  const stopSession = () => {
+    setSessionActive(false);
+    setSessionStart(null);
+    setSummaryVisible(true);
+  };
+
+  const finishWorkout = () => {
+    // Uložit komentáře do exercises
+    const updatedPlan = plan.map((ex) => ({
+      ...ex,
+      comment: exerciseComments[ex.id] || ex.comment,
+    }));
+    
+    setPlans((prev) => ({ ...prev, [selectedDay]: updatedPlan }));
+
+    // Spočítat statistiky
+    const totalWeight = plan.reduce((sum, ex) => 
+      sum + ex.sets.filter(s => s.completed).reduce((s, set) => s + set.weight, 0), 0
+    );
+    const totalReps = plan.reduce((sum, ex) => 
+      sum + ex.sets.filter(s => s.completed).reduce((s, set) => s + set.reps, 0), 0
+    );
+
+    // Přidat do historie
+    addWorkoutSession({
+      id: `${selectedDay}-${Date.now()}`,
+      date: new Date().toISOString(),
+      dayKey: selectedDay,
+      totalWeight,
+      totalReps,
+      comment: workoutComment,
+      exercises: updatedPlan,
+    });
+
+    setSummaryVisible(false);
+    setExerciseComments({});
+    setWorkoutComment('');
+  };
+
+  useEffect(() => {
+    if (!sessionActive || sessionStart === null) return undefined;
+    const id = setInterval(() => {
+      setElapsed(Math.max(0, Math.floor((Date.now() - sessionStart) / 1000)));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [sessionActive, sessionStart]);
+
+  const formatDuration = (seconds: number) => {
+    const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+    const ss = String(seconds % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  };
 
   const renderDay = ({ item }: { item: DayItem }) => {
     const isSelected = item.key === selectedDay;
@@ -153,9 +263,13 @@ export default function TrainingScreen() {
   };
 
   return (
-    <ThemedView style={styles.screenWrapper}>
-      <AppHeader />
-      <ThemedView style={styles.screen}>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'height' : undefined}
+      style={{ flex: 1 }}
+    >
+      <ThemedView style={styles.screenWrapper}>
+        <AppHeader />
+        <ScrollView style={styles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <ThemedView style={[styles.bubble, { backgroundColor: cardBg, borderColor, borderWidth: 1 }]}>
           <ThemedText type="title" style={[styles.bubbleTitle, { color: isDark ? '#e5e7eb' : '#0f172a' }]}>
             Tréninkový kalendář
@@ -204,6 +318,13 @@ export default function TrainingScreen() {
           <View style={styles.planHeader}>
             <ThemedText type="subtitle">Plán pro vybraný den</ThemedText>
             <ThemedText style={styles.hint}>Přidej cviky a spravuj sady</ThemedText>
+            <Pressable
+              style={[styles.startBtn, { backgroundColor: accent, opacity: plan.length === 0 ? 0.5 : 1 }]}
+              disabled={plan.length === 0}
+              onPress={startSession}
+            >
+              <ThemedText style={styles.startBtnText}>Začít trénink</ThemedText>
+            </Pressable>
           </View>
 
           {plan.length === 0 ? (
@@ -214,7 +335,7 @@ export default function TrainingScreen() {
               </Pressable>
             </View>
           ) : (
-            <ScrollView contentContainerStyle={styles.exerciseList}>
+            <View style={styles.exerciseList}>
               {plan.map((exercise) => {
                 const isComplete = isExerciseComplete(exercise);
                 return (
@@ -222,14 +343,16 @@ export default function TrainingScreen() {
                     key={exercise.id}
                     style={[
                       styles.exerciseBlock,
-                      { borderColor },
+                      { borderColor, backgroundColor: isDark ? '#252525' : '#fafbfc' },
                       isComplete && styles.exerciseBlockComplete,
                     ]}
                   >
                     <View style={styles.exerciseHeader}>
-                      <ThemedText type="defaultSemiBold" style={[styles.exerciseName, isComplete && { color: accent }]}>
-                        {exercise.name}
-                      </ThemedText>
+                      <View style={{ flex: 1 }}>
+                        <ThemedText type="defaultSemiBold" style={[styles.exerciseName, isComplete && { color: accent }]}>
+                          {exercise.name}
+                        </ThemedText>
+                      </View>
                       <Pressable onPress={() => removeExercise(exercise.id)} style={styles.removeButton}>
                         <ThemedText style={styles.removeButtonText}>✕</ThemedText>
                       </Pressable>
@@ -249,41 +372,68 @@ export default function TrainingScreen() {
 
                         <View style={styles.setControls}>
                           <View style={styles.control}>
-                            <ThemedText style={styles.controlLabel}>Váha</ThemedText>
-                            <View style={styles.controlButtons}>
-                              <Pressable
-                                style={[styles.smallBtn, { backgroundColor: inputBg, borderColor }]}
-                                onPress={() => adjustSet(exercise.id, set.id, 'weight', -2)}
-                              >
-                                <ThemedText style={styles.btnText}>−</ThemedText>
-                              </Pressable>
-                              <ThemedText type="defaultSemiBold" style={styles.controlValue}>{set.weight} kg</ThemedText>
-                              <Pressable
-                                style={[styles.smallBtn, { backgroundColor: inputBg, borderColor }]}
-                                onPress={() => adjustSet(exercise.id, set.id, 'weight', 2)}
-                              >
-                                <ThemedText style={styles.btnText}>+</ThemedText>
-                              </Pressable>
-                            </View>
+                            <ThemedText style={styles.controlLabel}>Váha (kg)</ThemedText>
+                            <TextInput
+                              style={[
+                                styles.inputField,
+                                { backgroundColor: inputBg, borderColor: focusedSetId === set.id ? accent : borderColor, color: isDark ? '#f3f4f6' : '#111827' },
+                              ]}
+                              value={weightInputs[`${exercise.id}-${set.id}`] ?? String(set.weight)}
+                              keyboardType="decimal-pad"
+                              returnKeyType="done"
+                              blurOnSubmit
+                              placeholder="0"
+                              placeholderTextColor={isDark ? '#9ca3af' : '#9ca3af'}
+                              selectionColor={accent}
+                              onSubmitEditing={Keyboard.dismiss}
+                              onFocus={() => setFocusedSetId(set.id)}
+                              onChangeText={(text) => {
+                                setWeightInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: text }));
+                              }}
+                              onBlur={() => {
+                                const raw = weightInputs[`${exercise.id}-${set.id}`];
+                                const cleaned = (raw ?? '').replace(',', '.');
+                                const val = parseFloat(cleaned);
+                                const next = Number.isNaN(val) ? 0 : val;
+                                setWeightInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: String(next) }));
+                                setFocusedSetId(null);
+                                
+                                // Vždy aktualizuj váhu v plans
+                                updateSetValue(exercise.id, set.id, 'weight', next);
+                              }}
+                            />
                           </View>
 
                           <View style={styles.control}>
                             <ThemedText style={styles.controlLabel}>Opak.</ThemedText>
-                            <View style={styles.controlButtons}>
-                              <Pressable
-                                style={[styles.smallBtn, { backgroundColor: inputBg, borderColor }]}
-                                onPress={() => adjustSet(exercise.id, set.id, 'reps', -1)}
-                              >
-                                <ThemedText style={styles.btnText}>−</ThemedText>
-                              </Pressable>
-                              <ThemedText type="defaultSemiBold" style={styles.controlValue}>{set.reps}x</ThemedText>
-                              <Pressable
-                                style={[styles.smallBtn, { backgroundColor: inputBg, borderColor }]}
-                                onPress={() => adjustSet(exercise.id, set.id, 'reps', 1)}
-                              >
-                                <ThemedText style={styles.btnText}>+</ThemedText>
-                              </Pressable>
-                            </View>
+                            <TextInput
+                              style={[
+                                styles.inputField,
+                                { backgroundColor: inputBg, borderColor: focusedSetId === `reps-${set.id}` ? accent : borderColor, color: isDark ? '#f3f4f6' : '#111827' },
+                              ]}
+                              value={repsInputs[`${exercise.id}-${set.id}`] ?? String(set.reps)}
+                              keyboardType="number-pad"
+                              returnKeyType="done"
+                              blurOnSubmit
+                              placeholder="10"
+                              placeholderTextColor={isDark ? '#9ca3af' : '#9ca3af'}
+                              selectionColor={accent}
+                              onSubmitEditing={Keyboard.dismiss}
+                              onFocus={() => setFocusedSetId(`reps-${set.id}`)}
+                              onChangeText={(text) => {
+                                setRepsInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: text }));
+                              }}
+                              onBlur={() => {
+                                const raw = repsInputs[`${exercise.id}-${set.id}`];
+                                const val = parseInt(raw ?? '', 10);
+                                const next = Math.max(1, Number.isNaN(val) ? 1 : val);
+                                setRepsInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: String(next) }));
+                                setFocusedSetId(null);
+                                
+                                // Aktualizuj opakování v plans
+                                updateSetValue(exercise.id, set.id, 'reps', next);
+                              }}
+                            />
                           </View>
 
                           <Pressable
@@ -299,20 +449,25 @@ export default function TrainingScreen() {
                     <Pressable style={[styles.addSetBtn, { borderColor: accent }]} onPress={() => addSet(exercise.id)}>
                       <ThemedText style={[styles.addSetText, { color: accent }]}>+ Přidat Opakování</ThemedText>
                     </Pressable>
+
+                    {exercise.comment && (
+                      <View style={[styles.exerciseComment, { backgroundColor: inputBg, borderColor }]}>
+                        <ThemedText style={styles.commentText}>{exercise.comment}</ThemedText>
+                      </View>
+                    )}
                   </View>
                 );
               })}
-            </ScrollView>
+            </View>
           )}
-
           <Pressable style={[styles.fab, { backgroundColor: accent }]} onPress={() => setLibraryOpen(true)}>
             <ThemedText style={styles.fabText}>+</ThemedText>
           </Pressable>
         </ThemedView>
+        </ScrollView>
 
-        <Modal visible={libraryOpen} animationType="slide" transparent>
-          <Pressable style={styles.backdrop} onPress={() => setLibraryOpen(false)} />
-          <ThemedView style={[styles.bottomSheet, { backgroundColor: cardBg, borderColor }]}> 
+        <Modal visible={libraryOpen} animationType="slide" transparent onRequestClose={() => setLibraryOpen(false)}>
+          <ThemedView style={{ flex: 1, padding: 20, paddingTop: 60 }}>
             <ThemedText type="subtitle">Knihovna cviků</ThemedText>
             <ThemedText style={styles.muted}>Vyber a přidej do plánu</ThemedText>
             <ScrollView contentContainerStyle={styles.libraryList}>
@@ -325,19 +480,202 @@ export default function TrainingScreen() {
             </ScrollView>
           </ThemedView>
         </Modal>
+
+        <Modal visible={sessionActive} animationType="slide" presentationStyle="fullScreen">
+          <ThemedView style={[styles.sessionWrapper, { backgroundColor: cardBg }]}> 
+            <ThemedText type="title" style={styles.sessionTitle}>Právě cvičíš</ThemedText>
+            <ThemedText style={[styles.sessionTimer, { color: accent }]}>{formatDuration(elapsed)}</ThemedText>
+            <ThemedText style={styles.sessionSub}>Den: {week.find((d) => d.key === selectedDay)?.day ?? 'Dnes'}</ThemedText>
+
+            <ScrollView contentContainerStyle={styles.sessionList}>
+              {plan.length === 0 ? (
+                <ThemedText style={styles.muted}>Žádné cviky pro tento den.</ThemedText>
+              ) : (
+                plan.map((exercise) => {
+                  const isExerciseComplete = exercise.sets.length > 0 && exercise.sets.every((s) => s.completed);
+                  return (
+                    <View key={exercise.id} style={[styles.sessionExercise, { borderColor, backgroundColor: isDark ? '#252525' : '#fafbfc' }, isExerciseComplete && { borderColor: accent, backgroundColor: isDark ? '#1a1a1a' : '#f0fdf4' }]}> 
+                      <ThemedText type="defaultSemiBold" style={[isExerciseComplete && { color: accent }]}>{exercise.name}</ThemedText>
+                      {exercise.sets.map((set, idx) => (
+                        <View key={set.id} style={[styles.sessionSetRow, { gap: 8 }]}>
+                          <Pressable
+                            onPress={() => toggleSet(exercise.id, set.id)}
+                            style={[styles.checkbox, { borderColor }, set.completed && { backgroundColor: accent, borderColor: accent }]}
+                          >
+                            {set.completed && <ThemedText style={styles.checkmark}>✓</ThemedText>}
+                          </Pressable>
+                          
+                          <View style={{ flex: 1 }}>
+                            <ThemedText style={styles.sessionSetLabel}>Opakování {idx + 1}</ThemedText>
+                          </View>
+
+                          <View style={styles.sessionSetControls}>
+                            <View style={styles.sessionSetInput}>
+                              <ThemedText style={[styles.sessionInputLabel, { fontSize: 10 }]}>Váha</ThemedText>
+                              <TextInput
+                                style={[
+                                  styles.sessionInputField,
+                                  { backgroundColor: inputBg, borderColor: focusedSetId === set.id ? accent : borderColor, color: isDark ? '#f3f4f6' : '#111827' },
+                                ]}
+                                value={weightInputs[`${exercise.id}-${set.id}`] ?? String(set.weight)}
+                                keyboardType="decimal-pad"
+                                returnKeyType="done"
+                                blurOnSubmit
+                                placeholder="0"
+                                placeholderTextColor={isDark ? '#9ca3af' : '#9ca3af'}
+                                onSubmitEditing={Keyboard.dismiss}
+                                onFocus={() => setFocusedSetId(set.id)}
+                                onChangeText={(text) => {
+                                  setWeightInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: text }));
+                                }}
+                                onBlur={() => {
+                                  const raw = weightInputs[`${exercise.id}-${set.id}`];
+                                  const cleaned = (raw ?? '').replace(',', '.');
+                                  const val = parseFloat(cleaned);
+                                  const next = Number.isNaN(val) ? 0 : val;
+                                  setWeightInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: String(next) }));
+                                  setFocusedSetId(null);
+                                  updateSetValue(exercise.id, set.id, 'weight', next);
+                                }}
+                              />
+                            </View>
+
+                            <View style={styles.sessionSetInput}>
+                              <ThemedText style={[styles.sessionInputLabel, { fontSize: 10 }]}>Opak.</ThemedText>
+                              <TextInput
+                                style={[
+                                  styles.sessionInputField,
+                                  { backgroundColor: inputBg, borderColor: focusedSetId === `reps-${set.id}` ? accent : borderColor, color: isDark ? '#f3f4f6' : '#111827' },
+                                ]}
+                                value={repsInputs[`${exercise.id}-${set.id}`] ?? String(set.reps)}
+                                keyboardType="number-pad"
+                                returnKeyType="done"
+                                blurOnSubmit
+                                placeholder="10"
+                                placeholderTextColor={isDark ? '#9ca3af' : '#9ca3af'}
+                                onSubmitEditing={Keyboard.dismiss}
+                                onFocus={() => setFocusedSetId(`reps-${set.id}`)}
+                                onChangeText={(text) => {
+                                  setRepsInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: text }));
+                                }}
+                                onBlur={() => {
+                                  const raw = repsInputs[`${exercise.id}-${set.id}`];
+                                  const val = parseInt(raw ?? '', 10);
+                                  const next = Math.max(1, Number.isNaN(val) ? 1 : val);
+                                  setRepsInputs((prev) => ({ ...prev, [`${exercise.id}-${set.id}`]: String(next) }));
+                                  setFocusedSetId(null);
+                                  updateSetValue(exercise.id, set.id, 'reps', next);
+                                }}
+                              />
+                            </View>
+                          </View>
+                        </View>
+                      ))}
+                      
+                      <TextInput
+                        style={[
+                          styles.commentInput,
+                          { backgroundColor: inputBg, borderColor: focusedCommentId === exercise.id ? accent : borderColor, color: isDark ? '#f3f4f6' : '#111827' },
+                        ]}
+                        value={exerciseComments[exercise.id] || ''}
+                        placeholder="Přidat komentář ke cviku..."
+                        placeholderTextColor={isDark ? '#9ca3af' : '#9ca3af'}
+                        multiline
+                        numberOfLines={2}
+                        returnKeyType="done"
+                        blurOnSubmit={true}
+                        onFocus={() => setFocusedCommentId(exercise.id)}
+                        onBlur={() => setFocusedCommentId(null)}
+                        onChangeText={(text) => setExerciseComments((prev) => ({ ...prev, [exercise.id]: text }))}
+                        onSubmitEditing={Keyboard.dismiss}                      />
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <Pressable style={[styles.stopBtn, { backgroundColor: accent }]} onPress={stopSession}>
+              <ThemedText style={styles.stopBtnText}>Ukončit cvičení</ThemedText>
+            </Pressable>
+          </ThemedView>
+        </Modal>
+
+        <Modal visible={summaryVisible} animationType="slide" presentationStyle="fullScreen">
+          <ThemedView style={[styles.sessionWrapper, { backgroundColor: cardBg, padding: 20, paddingTop: 80 }]}>
+            <ThemedText type="title" style={styles.sessionTitle}>Skvělá práce!</ThemedText>
+            
+            <View style={[styles.summaryStats, { marginTop: 30}]}>
+              <View style={styles.statCard}>
+                <View style={styles.statValueRow}>
+                  <ThemedText style={[styles.statValue, { color: accent }]}>
+                    {plan.reduce((sum, ex) => sum + ex.sets.filter(s => s.completed).reduce((s, set) => s + set.weight, 0), 0).toFixed(1)}
+                  </ThemedText>
+                  <ThemedText style={[styles.statUnit, { color: accent }]}>kg</ThemedText>
+                </View>
+                <ThemedText style={styles.statLabel}>Celková váha</ThemedText>
+              </View>
+              
+              <View style={styles.statCard}>
+                <View style={styles.statValueRow}>
+                  <ThemedText style={[styles.statValue, { color: accent }]}>
+                    {plan.reduce((sum, ex) => sum + ex.sets.filter(s => s.completed).reduce((s, set) => s + set.reps, 0), 0)}
+                  </ThemedText>
+                  <ThemedText style={[styles.statUnit, { color: accent }]}>x</ThemedText>
+                </View>
+                <ThemedText style={styles.statLabel}>Opakování</ThemedText>
+              </View>
+              
+              <View style={styles.statCard}>
+                <ThemedText style={[styles.statValue, { color: accent }]}>{formatDuration(elapsed)}</ThemedText>
+                <ThemedText style={styles.statLabel}>Čas</ThemedText>
+              </View>
+            </View>
+
+            <ScrollView style={{ flex: 1 }} scrollEnabled={true}>
+              <View style={{ gap: 8, marginTop: 20, paddingHorizontal: 20 }}>
+                <ThemedText type="defaultSemiBold">Jak ses při tréninku cítil?</ThemedText>
+                <TextInput
+                  style={[
+                    styles.workoutCommentInput,
+                    { backgroundColor: inputBg, borderColor: focusedSummaryComment ? accent : borderColor, color: isDark ? '#f3f4f6' : '#111827' },
+                  ]}
+                  value={workoutComment}
+                  placeholder="Napiš jak se ti trénink líbil..."
+                  placeholderTextColor={isDark ? '#9ca3af' : '#9ca3af'}
+                  multiline
+                  numberOfLines={4}
+                  returnKeyType="default"
+                  onFocus={() => setFocusedSummaryComment(true)}
+                  onBlur={() => setFocusedSummaryComment(false)}
+                  onChangeText={setWorkoutComment}
+                />
+              </View>
+            </ScrollView>
+
+            <Pressable style={[styles.stopBtn, { backgroundColor: accent }]} onPress={finishWorkout}>
+              <ThemedText style={styles.stopBtnText}>Uložit trénink</ThemedText>
+            </Pressable>
+          </ThemedView>
+        </Modal>
       </ThemedView>
-    </ThemedView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   screenWrapper: {
     flex: 1,
+    paddingTop: 32,
+    position: 'relative',
   },
   screen: {
     flex: 1,
-    padding: 20,
+  },
+  screenContent: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
     gap: 12,
+    paddingBottom: 20,
   },
   heading: {
     marginBottom: 2,
@@ -365,6 +703,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
+  
   dayNumber: {
     fontSize: 16,
     fontWeight: '800',
@@ -387,16 +726,26 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   planCard: {
-    marginTop: 20,
+    marginTop: 0,
     borderRadius: 18,
     padding: 16,
     gap: 12,
     position: 'relative',
-    flex: 1,
     borderWidth: 1,
   },
   planHeader: {
     gap: 4,
+  },
+  startBtn: {
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  startBtnText: {
+    color: '#fff',
+    fontWeight: '600',
   },
   hint: {
     color: '#6b7280',
@@ -426,7 +775,6 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 14,
     borderWidth: 1,
-    backgroundColor: 'transparent',
   },
   exerciseBlockComplete: {
     opacity: 0.7,
@@ -492,6 +840,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  inputField: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    width: 90,
+    fontSize: 16,
+    color: '#111827',
+  },
   smallBtn: {
     width: 32,
     height: 32,
@@ -528,6 +885,83 @@ const styles = StyleSheet.create({
   addSetText: {
     fontWeight: '600',
   },
+  sessionWrapper: {
+    flex: 1,
+    padding: 20,
+    paddingTop: 80,
+    gap: 12,
+  },
+  sessionTitle: {
+    textAlign: 'center',
+  },
+  sessionTimer: {
+    fontSize: 48,
+    fontWeight: '700',
+    textAlign: 'center',
+    paddingTop: 30,
+  },
+  sessionSub: {
+    textAlign: 'center',
+    color: '#6b7280',
+  },
+  sessionList: {
+    gap: 10,
+    paddingVertical: 10,
+    paddingBottom: 300,
+  },
+  sessionExercise: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  sessionSetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.02)',
+  },
+  sessionSetLabel: {
+    color: '#6b7280',
+    fontSize: 14,
+  },
+  sessionSetValue: {
+    fontWeight: '600',
+  },
+  sessionSetControls: {
+    flexDirection: 'row',
+    gap: 6,
+    marginLeft: 'auto',
+  },
+  sessionSetInput: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  sessionInputLabel: {
+    color: '#6b7280',
+  },
+  sessionInputField: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    width: 50,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  stopBtn: {
+    marginTop: 'auto',
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  stopBtnText: {
+    color: '#fff',
+    textAlign: 'center',
+    fontWeight: '700',
+    fontSize: 16,
+  },
   bubbleTitle: {
     fontWeight: '700',
   },
@@ -549,6 +983,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 100,
   },
   fabText: {
     color: '#fff',
@@ -585,5 +1020,60 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  commentInput: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
+    minHeight: 60,
+    textAlignVertical: 'top',
+  },
+  exerciseComment: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
+  },
+  commentText: {
+    fontSize: 14,
+    fontStyle: 'italic',
+    color: '#6b7280',
+  },
+  summaryStats: {
+    flexDirection: 'row',
+    gap: 12,
+    justifyContent: 'space-around',
+    paddingHorizontal: 20,
+  },
+  statCard: { 
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  statValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
+  statValue: {
+    fontSize: 25,
+    fontWeight: '700',
+  },
+  statUnit: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  statLabel: {
+    fontSize: 12,
+    color: '#6b7280',
+    textAlign: 'center',
+  },
+  workoutCommentInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 100,
+    textAlignVertical: 'top',
   },
 });

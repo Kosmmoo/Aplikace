@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -9,15 +9,10 @@ import { Colors } from '@/constants/theme';
 import { useWorkouts } from '@/contexts/workout-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
-const recentWorkouts = [
-  { name: 'Push + core', time: 'Včera', notes: '4 cviky · 38 min · dobrý pump' },
-  { name: 'Nohy a střed', time: 'Středa', notes: 'Dřepy, výpady, zakončeno chůzí' },
-  { name: 'Tah / záda', time: 'Pondělí', notes: 'Přitahy, mrtvoly, lehká mobilita' },
-];
-
 export default function HomeScreen() {
   const [mode, setMode] = useState<'weight' | 'reps'>('weight');
-  const { progressData } = useWorkouts();
+  const { progressData, workoutHistory } = useWorkouts();
+  const router = useRouter();
   const colorScheme = useColorScheme();
   const accent = Colors[colorScheme ?? 'light'].tint;
   const isDark = colorScheme === 'dark';
@@ -27,10 +22,22 @@ export default function HomeScreen() {
   const bubbleTextStyle = { color: bubbleText };
   const maxValue = Math.max(...progressData.map((item) => item[mode]), 1);
 
+  const formatDate = (dateString: string) => {
+    const date = new Date(dateString);
+    const today = new Date();
+    const diffTime = today.getTime() - date.getTime();
+    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    
+    if (diffDays === 0) return 'Dnes';
+    if (diffDays === 1) return 'Včera';
+    if (diffDays < 7) return `Před ${diffDays} dny`;
+    return date.toLocaleDateString('cs-CZ');
+  };
+
   return (
-    <ThemedView style={{ flex: 1 }}>
+    <ThemedView style={styles.screenWrapper}>
       <AppHeader />
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView style={styles.screen} contentContainerStyle={styles.screenContent}>
         <ThemedView style={styles.heroCard}>
           <ThemedView style={[styles.bubble, bubbleStyle]}>
             <ThemedText type="title" style={[styles.bubbleText, styles.bubbleTitle, bubbleTextStyle]}>Tvůj přehled</ThemedText>
@@ -88,17 +95,31 @@ export default function HomeScreen() {
         <ThemedView style={[styles.bubble, bubbleStyle]}>
           <ThemedText type="subtitle" style={[styles.bubbleText, styles.bubbleTitle, bubbleTextStyle]}>Poslední tréninky</ThemedText>
           <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle]}>Co jsi odjel naposledy</ThemedText>
-          {recentWorkouts.map((workout) => (
-            <View key={workout.name} style={styles.workoutItem}>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="defaultSemiBold" style={[styles.bubbleText, bubbleTextStyle]}>{workout.name}</ThemedText>
-                <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle]}>{workout.notes}</ThemedText>
-              </View>
-              <ThemedText type="defaultSemiBold" style={[styles.timeChip, { color: accent }]}>
-                {workout.time}
-              </ThemedText>
-            </View>
-          ))}
+          {workoutHistory.length === 0 ? (
+            <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle, { marginTop: 8 }]}>
+              Zatím žádné tréninky. Začni první! 💪
+            </ThemedText>
+          ) : (
+            workoutHistory.map((session) => (
+              <Pressable 
+                key={session.id} 
+                style={styles.workoutItem}
+                onPress={() => router.push(`/training?day=${session.dayKey}`)}
+              >
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="defaultSemiBold" style={[styles.bubbleText, bubbleTextStyle]}>
+                    {session.totalWeight.toFixed(1)} kg · {session.totalReps} opakování
+                  </ThemedText>
+                  <ThemedText style={[styles.muted, styles.bubbleText, bubbleTextStyle, { marginTop: 4 }]}>
+                    {session.comment || 'Bez komentáře'}
+                  </ThemedText>
+                </View>
+                <ThemedText type="defaultSemiBold" style={[styles.timeChip, { color: accent }]}>
+                  {formatDate(session.date)}
+                </ThemedText>
+              </Pressable>
+            ))
+          )}
         </ThemedView>
       </ThemedView>
       </ScrollView>
@@ -107,13 +128,22 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 20,
-    gap: 16,
+  screenWrapper: {
+    flex: 1,
+    paddingTop: 30,
   },
+  screen: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    gap: 12,
+  },
+  screenContent: {
+    gap: 12,
+    paddingBottom: 20,
+  },
+ 
   heroCard: {
     borderRadius: 18,
-    padding: 18,
     gap: 8,
   },
   ctaButton: {
@@ -128,7 +158,6 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: 18,
-    padding: 16,
     gap: 12,
   },
   muted: {

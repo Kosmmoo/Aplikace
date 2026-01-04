@@ -11,6 +11,7 @@ export type Exercise = {
   id: string;
   name: string;
   sets: ExerciseSet[];
+  comment?: string;
 };
 
 export type DayItem = {
@@ -25,11 +26,23 @@ type ProgressPoint = {
   reps: number;
 };
 
+export type WorkoutSession = {
+  id: string;
+  date: string;
+  dayKey: string;
+  totalWeight: number;
+  totalReps: number;
+  comment: string;
+  exercises: Exercise[];
+};
+
 type WorkoutContextValue = {
   week: DayItem[];
   plans: Record<string, Exercise[]>;
   setPlans: React.Dispatch<React.SetStateAction<Record<string, Exercise[]>>>;
   progressData: ProgressPoint[];
+  workoutHistory: WorkoutSession[];
+  addWorkoutSession: (session: WorkoutSession) => void;
 };
 
 const WorkoutContext = createContext<WorkoutContextValue | undefined>(undefined);
@@ -73,8 +86,11 @@ function aggregateProgress(plans: Record<string, Exercise[]>, week: DayItem[]): 
     const totals = exercises.reduce(
       (acc, ex) => {
         ex.sets.forEach((set) => {
-          acc.weight += set.weight;
-          acc.reps += set.reps;
+          // Počítej jen zaškrtnuté sady (completed = true)
+          if (set.completed) {
+            acc.weight += set.weight;
+            acc.reps += set.reps;
+          }
         });
         return acc;
       },
@@ -87,10 +103,15 @@ function aggregateProgress(plans: Record<string, Exercise[]>, week: DayItem[]): 
 export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   const week = useMemo(() => buildWeek(), []);
   const [plans, setPlans] = useState<Record<string, Exercise[]>>(() => createInitialPlans(week));
+  const [workoutHistory, setWorkoutHistory] = useState<WorkoutSession[]>([]);
   const progressData = useMemo(() => aggregateProgress(plans, week), [plans, week]);
 
+  const addWorkoutSession = (session: WorkoutSession) => {
+    setWorkoutHistory((prev) => [session, ...prev]);
+  };
+
   return (
-    <WorkoutContext.Provider value={{ week, plans, setPlans, progressData }}>
+    <WorkoutContext.Provider value={{ week, plans, setPlans, progressData, workoutHistory, addWorkoutSession }}>
       {children}
     </WorkoutContext.Provider>
   );

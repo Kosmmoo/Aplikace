@@ -17,9 +17,9 @@ export default function SettingsScreen() {
   const bubbleTextStyle = { color: bubbleText };
 
   return (
-    <ThemedView style={{ flex: 1 }}>
+    <ThemedView style={styles.screenWrapper}>
       <AppHeader />
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView style={styles.screen} contentContainerStyle={styles.screenContent}>
         <ThemedView style={styles.card}>
           <ThemedView style={[styles.bubble, bubbleStyle]}>
             <ThemedText type="subtitle" style={[styles.bubbleText, styles.bubbleTitle, bubbleTextStyle]}>Režim zobrazení</ThemedText>
@@ -73,13 +73,21 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 20,
-    gap: 14,
+  screenWrapper: {
+    flex: 1,
+    paddingTop: 32,
+  },
+  screen: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    gap: 12,
+  },
+  screenContent: {
+    gap: 12,
+    paddingBottom: 20,
   },
   card: {
     borderRadius: 18,
-    padding: 16,
     gap: 12,
   },
   switchSection: {
@@ -129,7 +137,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   button: {
-    borderWidth: 1,
+    borderWidth: 2,
     borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 10,
